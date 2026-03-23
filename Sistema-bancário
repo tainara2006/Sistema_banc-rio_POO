@@ -1,0 +1,346 @@
+from abc import ABC, abstractmethod
+from datetime import datetime, date
+
+
+class Historico:
+    def __init__(self):
+        self.transacoes = []
+
+    def adicionar_transacao(self, transacao):
+        self.transacoes.append({
+            "tipo": transacao.__class__.__name__,
+            "valor": transacao.valor,
+            "data": datetime.now().strftime("%d-%m-%Y %H:%M:%S")
+        })
+
+
+class Transacao(ABC):
+    @property
+    @abstractmethod
+    def valor(self):
+        pass
+
+    @abstractmethod
+    def registrar(self, conta):
+        pass
+
+
+class Deposito(Transacao):
+    def __init__(self, valor):
+        self._valor = valor
+
+    @property
+    def valor(self):
+        return self._valor
+
+    def registrar(self, conta):
+        sucesso = conta.depositar(self.valor)
+        if sucesso:
+            conta.historico.adicionar_transacao(self)
+
+
+class Saque(Transacao):
+    def __init__(self, valor):
+        self._valor = valor
+
+    @property
+    def valor(self):
+        return self._valor
+
+    def registrar(self, conta):
+        sucesso = conta.sacar(self.valor)
+        if sucesso:
+            conta.historico.adicionar_transacao(self)
+
+
+class Cliente:
+    def __init__(self, endereco):
+        self.endereco = endereco
+        self.contas = []
+
+    def realizar_transacao(self, conta, transacao):
+        transacao.registrar(conta)
+
+    def adicionar_conta(self, conta):
+        self.contas.append(conta)
+
+
+class PessoaFisica(Cliente):
+    def __init__(self, nome, data_nascimento, cpf, endereco):
+        super().__init__(endereco)
+        self.nome = nome
+        self.data_nascimento = data_nascimento
+        self.cpf = cpf
+
+
+class Conta:
+    def __init__(self, numero, cliente, agencia="0001"):
+        self.saldo = 0.0
+        self.numero = numero
+        self.agencia = agencia
+        self.cliente = cliente
+        self.historico = Historico()
+
+    @classmethod
+    def nova_conta(cls, cliente, numero):
+        return cls(numero, cliente)
+
+    def sacar(self, valor):
+        if valor <= 0:
+            print("Operação falhou: o valor do saque deve ser positivo.")
+            return False
+
+        if valor > self.saldo:
+            print("Operação falhou: saldo insuficiente.")
+            return False
+
+        self.saldo -= valor
+        print("Saque realizado com sucesso.")
+        return True
+
+    def depositar(self, valor):
+        if valor <= 0:
+            print("Operação falhou: o valor do depósito deve ser positivo.")
+            return False
+
+        self.saldo += valor
+        print("Depósito realizado com sucesso.")
+        return True
+
+
+class ContaCorrente(Conta):
+    def __init__(self, numero, cliente, agencia="0001", limite=500.0, limite_saques=3):
+        super().__init__(numero, cliente, agencia)
+        self.limite = limite
+        self.limite_saques = limite_saques
+
+    def sacar(self, valor):
+        numero_saques = sum(
+            1 for transacao in self.historico.transacoes
+            if transacao["tipo"] == "Saque"
+        )
+
+        if valor > self.limite:
+            print("Operação falhou: valor do saque excede o limite.")
+            return False
+
+        if numero_saques >= self.limite_saques:
+            print("Operação falhou: número máximo de saques excedido.")
+            return False
+
+        return super().sacar(valor)
+
+
+def filtrar_cliente(cpf, clientes):
+    clientes_filtrados = [cliente for cliente in clientes if cliente.cpf == cpf]
+    return clientes_filtrados[0] if clientes_filtrados else None
+
+
+def recuperar_conta_cliente(cliente):
+    if not cliente.contas:
+        print("Cliente não possui conta.")
+        return None
+
+    if len(cliente.contas) == 1:
+        return cliente.contas[0]
+
+    print("\nContas do cliente:")
+    for i, conta in enumerate(cliente.contas, start=1):
+        print(f"{i} - Agência: {conta.agencia} | Conta: {conta.numero}")
+
+    try:
+        escolha = int(input("Escolha o número da conta: "))
+        return cliente.contas[escolha - 1]
+    except (ValueError, IndexError):
+        print("Conta inválida.")
+        return None
+
+
+def depositar(clientes):
+    cpf = input("Informe o CPF do cliente: ")
+    cliente = filtrar_cliente(cpf, clientes)
+
+    if not cliente:
+        print("Cliente não encontrado.")
+        return
+
+    conta = recuperar_conta_cliente(cliente)
+    if not conta:
+        return
+
+    try:
+        valor = float(input("Informe o valor do depósito: "))
+    except ValueError:
+        print("Valor inválido.")
+        return
+
+    transacao = Deposito(valor)
+    cliente.realizar_transacao(conta, transacao)
+
+
+def sacar(clientes):
+    cpf = input("Informe o CPF do cliente: ")
+    cliente = filtrar_cliente(cpf, clientes)
+
+    if not cliente:
+        print("Cliente não encontrado.")
+        return
+
+    conta = recuperar_conta_cliente(cliente)
+    if not conta:
+        return
+
+    try:
+        valor = float(input("Informe o valor do saque: "))
+    except ValueError:
+        print("Valor inválido.")
+        return
+
+    transacao = Saque(valor)
+    cliente.realizar_transacao(conta, transacao)
+
+
+def exibir_extrato(clientes):
+    cpf = input("Informe o CPF do cliente: ")
+    cliente = filtrar_cliente(cpf, clientes)
+
+    if not cliente:
+        print("Cliente não encontrado.")
+        return
+
+    conta = recuperar_conta_cliente(cliente)
+    if not conta:
+        return
+
+    print("\n================ EXTRATO ================")
+    if not conta.historico.transacoes:
+        print("Não foram realizadas movimentações.")
+    else:
+        for transacao in conta.historico.transacoes:
+            print(f"{transacao['data']} - {transacao['tipo']}: R$ {transacao['valor']:.2f}")
+
+    print(f"\nSaldo atual: R$ {conta.saldo:.2f}")
+    print("=========================================")
+
+
+def criar_cliente(clientes):
+    cpf = input("Informe o CPF (somente números): ")
+
+    if filtrar_cliente(cpf, clientes):
+        print("Já existe cliente com esse CPF.")
+        return
+
+    nome = input("Informe o nome completo: ")
+    data_nascimento = input("Informe a data de nascimento (dd-mm-aaaa): ")
+    endereco = input("Informe o endereço: ")
+
+    cliente = PessoaFisica(
+        nome=nome,
+        data_nascimento=data_nascimento,
+        cpf=cpf,
+        endereco=endereco
+    )
+
+    clientes.append(cliente)
+    print("Cliente criado com sucesso.")
+
+
+def criar_conta(numero_conta, clientes, contas):
+    cpf = input("Informe o CPF do cliente: ")
+    cliente = filtrar_cliente(cpf, clientes)
+
+    if not cliente:
+        print("Cliente não encontrado. Crie o cliente antes.")
+        return numero_conta
+
+    conta = ContaCorrente.nova_conta(cliente=cliente, numero=numero_conta)
+    cliente.adicionar_conta(conta)
+    contas.append(conta)
+
+    print("Conta criada com sucesso.")
+    print(f"Agência: {conta.agencia} | Conta: {conta.numero}")
+    return numero_conta + 1
+
+
+def listar_clientes(clientes):
+    if not clientes:
+        print("Nenhum cliente cadastrado.")
+        return
+
+    print("\n=========== CLIENTES ===========")
+    for cliente in clientes:
+        print(f"Nome: {cliente.nome}")
+        print(f"CPF: {cliente.cpf}")
+        print(f"Data de nascimento: {cliente.data_nascimento}")
+        print(f"Endereço: {cliente.endereco}")
+        print("-" * 35)
+
+
+def listar_contas(contas):
+    if not contas:
+        print("Nenhuma conta cadastrada.")
+        return
+
+    print("\n============ CONTAS ============")
+    for conta in contas:
+        print(f"Titular: {conta.cliente.nome}")
+        print(f"CPF: {conta.cliente.cpf}")
+        print(f"Agência: {conta.agencia}")
+        print(f"Conta: {conta.numero}")
+        print(f"Saldo: R$ {conta.saldo:.2f}")
+        print("-" * 35)
+
+
+def menu():
+    return """
+================ MENU ================
+[d] Depositar
+[s] Sacar
+[e] Extrato
+[nc] Novo cliente
+[cc] Criar conta
+[lc] Listar clientes
+[ll] Listar contas
+[q] Sair
+=> """
+
+
+def main():
+    clientes = []
+    contas = []
+    numero_conta = 1
+
+    while True:
+        opcao = input(menu()).strip().lower()
+
+        if opcao == "d":
+            depositar(clientes)
+
+        elif opcao == "s":
+            sacar(clientes)
+
+        elif opcao == "e":
+            exibir_extrato(clientes)
+
+        elif opcao == "nc":
+            criar_cliente(clientes)
+
+        elif opcao == "cc":
+            numero_conta = criar_conta(numero_conta, clientes, contas)
+
+        elif opcao == "lc":
+            listar_clientes(clientes)
+
+        elif opcao == "ll":
+            listar_contas(contas)
+
+        elif opcao == "q":
+            print("Encerrando sistema...")
+            break
+
+        else:
+            print("Opção inválida. Tente novamente.")
+
+
+if __name__ == "__main__":
+    main()
